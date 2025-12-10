@@ -1,0 +1,10 @@
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.env
+config.ini
+.DS_Store
+virtualenv/
+.gemini/
+whisper-transcriber.tar

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings - Transcription Manager</title>
+    <style>
+        body { font-family: sans-serif; background: #f4f4f4; margin: 0; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: #333; }
+        input[type="text"], input[type="number"], textarea, select { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+        textarea { font-family: monospace; }
+        button { padding: 12px 20px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 1em; }
+        button:hover { background-color: #0056b3; }
+        .back-link { display: inline-block; margin-bottom: 20px; text-decoration: none; color: #555; }
+        .back-link:hover { color: #007bff; }
+        .section-title { border-bottom: 1px solid #eee; padding-bottom: 10px; margin-top: 30px; margin-bottom: 20px; font-size: 1.2em; color: #555; }
+        .checkbox-label { font-weight: normal; display: flex; align-items: center; }
+        .checkbox-label input { width: auto; margin-right: 10px; }
+        .flash-messages { list-style-type: none; padding: 0; }
+        .flash-messages li { padding: 10px; border-radius: 4px; margin-bottom: 10px; }
+        .flash-messages .success { background: #d4edda; color: #155724; }
+        .flash-messages .error { background: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <a href="{{ url_for('index') }}" class="back-link">&larr; Back to Dashboard</a>
+        <h1>Settings</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <ul class="flash-messages">
+                {% for category, message in messages %}
+                    <li class="{{ category }}">{{ message }}</li>
+                {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST">
+            <div class="section-title">Model Configuration</div>
+            <div class="form-group">
+                <label for="model_size">Whisper Model Size</label>
+                <select name="model_size" id="model_size">
+                    <option value="tiny" {% if settings['model_size'] == 'tiny' %}selected{% endif %}>Tiny</option>
+                    <option value="base" {% if settings['model_size'] == 'base' %}selected{% endif %}>Base</option>
+                    <option value="small" {% if settings['model_size'] == 'small' %}selected{% endif %}>Small</option>
+                    <option value="medium" {% if settings['model_size'] == 'medium' %}selected{% endif %}>Medium</option>
+                    <option value="large-v2" {% if settings['model_size'] == 'large-v2' %}selected{% endif %}>Large V2</option>
+                    <option value="large-v3" {% if settings['model_size'] == 'large-v3' %}selected{% endif %}>Large V3</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="device">Device</label>
+                <select name="device" id="device">
+                    <option value="cpu" {% if settings['device'] == 'cpu' %}selected{% endif %}>CPU</option>
+                    <option value="cuda" {% if settings['device'] == 'cuda' %}selected{% endif %}>CUDA (GPU)</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="compute_type">Compute Type</label>
+                <select name="compute_type" id="compute_type">
+                    <option value="int8" {% if settings['compute_type'] == 'int8' %}selected{% endif %}>int8 (CPU/GPU)</option>
+                    <option value="float16" {% if settings['compute_type'] == 'float16' %}selected{% endif %}>float16 (GPU only)</option>
+                    <option value="float32" {% if settings['compute_type'] == 'float32' %}selected{% endif %}>float32</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label for="max_split_seconds">Split Audio Threshold (Seconds)</label>
+                <input type="number" name="max_split_seconds" id="max_split_seconds" value="{{ settings['max_split_seconds'] }}" min="60" step="60">
+                <small>Audio files longer than this will be split into smaller chunks (default: 3600 = 1 hour).</small>
+            </div>
+            
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" name="delete_original" value="true" {% if settings['delete_original'] == 'true' %}checked{% endif %}>
+                    Delete original audio after transcription
+                </label>
+            </div>
+
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" name="pushover_enabled" value="true" {% if settings['pushover_enabled'] == 'true' %}checked{% endif %}>
+                    Enable Pushover Notifications
+                </label>
+            </div>
+
+            <div class="section-title">Logging Configuration</div>
+            <div class="form-group">
+                <label for="log_timezone">Log Timezone</label>
+                <select name="log_timezone" id="log_timezone">
+                    {% for tz in timezones %}
+                    <option value="{{ tz }}" {% if settings['log_timezone'] == tz %}selected{% endif %}>{{ tz }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label for="log_rotation_hours">Log Rotation (Hours)</label>
+                <input type="number" name="log_rotation_hours" id="log_rotation_hours" value="{{ settings['log_rotation_hours'] }}" min="1">
+                <small>Start a new log file every X hours.</small>
+            </div>
+
+            <div class="form-group">
+                <label for="log_retention_days">Log Retention (Days)</label>
+                <input type="number" name="log_retention_days" id="log_retention_days" value="{{ settings['log_retention_days'] }}" min="1">
+                <small>Delete logs older than X days.</small>
+            </div>
+
+            <div class="section-title">Watch Folders</div>
+            <div class="form-group">
+                <label for="folders">Folders Configuration (JSON)</label>
+                <textarea name="folders" id="folders" rows="10">{{ settings['folders'] }}</textarea>
+                <small>Format: [{"path": "/path/to/folder", "recursive": true}, ...]</small>
+            </div>
+
+            <button type="submit">Save Settings</button>
+        </form>
+    </div>
+</body>
+</html>

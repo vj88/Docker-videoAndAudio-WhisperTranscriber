@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>View Transcript - Transcription Manager</title>
+    <style>
+        body { font-family: sans-serif; background: #f4f4f4; margin: 0; padding: 20px; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
+        .header h2 { margin: 0; font-size: 1.2em; color: #333; word-break: break-all; }
+        .actions button, .actions a { padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 0.9em; text-decoration: none; }
+        .btn-primary { background-color: #007bff; color: white; }
+        .btn-primary:hover { background-color: #0056b3; }
+        .btn-secondary { background-color: #6c757d; color: white; margin-left: 10px; }
+        .btn-secondary:hover { background-color: #545b62; }
+        
+        .content-box {
+            background: #fafafa;
+            border: 1px solid #ddd;
+            padding: 20px;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: 'Georgia', serif;
+            line-height: 1.6;
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+        #copyStatus { margin-right: 10px; color: green; opacity: 0; transition: opacity 0.5s; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h2>{{ transcript.file_path }}</h2>
+            <div class="actions">
+                <span id="copyStatus">Copied!</span>
+                <button onclick="copyText()" class="btn-primary">Copy Text</button>
+                <a href="{{ url_for('history') }}" class="btn-secondary">Back</a>
+            </div>
+        </div>
+
+        <div class="content-box" id="transcriptText">{{ content }}</div>
+    </div>
+
+    <script>
+        function copyText() {
+            const text = document.getElementById('transcriptText').innerText;
+            navigator.clipboard.writeText(text).then(() => {
+                const status = document.getElementById('copyStatus');
+                status.style.opacity = 1;
+                setTimeout(() => {
+                    status.style.opacity = 0;
+                }, 2000);
+            }).catch(err => {
+                console.error('Failed to copy text: ', err);
+                alert('Failed to copy text');
+            });
+        }
+    </script>
+</body>
+</html>

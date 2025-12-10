@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Log Viewer - Transcription Manager</title>
+    <style>
+        body { font-family: sans-serif; background: #f4f4f4; margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        .header h1 { margin: 0; }
+        .nav a { margin-left: 15px; text-decoration: none; color: #555; font-weight: bold; }
+        .nav a:hover { color: #007bff; }
+        
+        .log-container {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            font-family: monospace;
+            padding: 15px;
+            border-radius: 5px;
+            height: 600px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            font-size: 0.9em;
+        }
+        .controls { margin-bottom: 10px; }
+        select { padding: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>System Logs</h1>
+            <div class="nav">
+                <a href="{{ url_for('index') }}">Dashboard</a>
+                <a href="{{ url_for('history') }}">History</a>
+                <a href="{{ url_for('settings') }}">Settings</a>
+            </div>
+        </div>
+
+        <div class="controls">
+            <label for="logType">Log Source:</label>
+            <select id="logType" onchange="fetchLogs()">
+                <option value="worker">Transcription Worker</option>
+                <option value="webapp">Web Application</option>
+                <option value="supervisord">Supervisor (System)</option>
+            </select>
+            
+            <label for="logLines" style="margin-left: 15px;">Lines:</label>
+            <input type="number" id="logLines" value="100" min="10" max="5000" step="10" style="width: 60px; padding: 5px;" onchange="fetchLogs()">
+            
+            <button onclick="copyLogs()" style="margin-left: 15px; padding: 5px 10px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Copy Logs</button>
+            <span id="copyMsg" style="margin-left: 10px; color: green; display: none;">Copied!</span>
+
+            <span style="margin-left: 10px; font-size: 0.9em; color: #666;">Auto-refreshing every 2s...</span>
+        </div>
+
+        <div id="logContent" class="log-container">
+            Loading logs...
+        </div>
+    </div>
+
+    <script>
+        const logContent = document.getElementById('logContent');
+        let shouldScroll = true;
+
+        function fetchLogs() {
+            const type = document.getElementById('logType').value;
+            const lines = document.getElementById('logLines').value;
+            fetch(`/api/logs?type=${type}&lines=${lines}`)
+                .then(response => response.json())
+                .then(data => {
+                    logContent.textContent = data.content;
+                    if (shouldScroll) {
+                        logContent.scrollTop = logContent.scrollHeight;
+                    }
+                })
+                .catch(err => console.error('Error fetching logs:', err));
+        }
+        
+        function copyLogs() {
+            const text = logContent.textContent;
+            navigator.clipboard.writeText(text).then(() => {
+                const msg = document.getElementById('copyMsg');
+                msg.style.display = 'inline';
+                setTimeout(() => { msg.style.display = 'none'; }, 2000);
+            }).catch(err => {
+                console.error('Failed to copy:', err);
+                alert('Failed to copy logs to clipboard');
+            });
+        }
+
+        // Disable auto-scroll if user scrolls up
+        logContent.addEventListener('scroll', () => {
+            if (logContent.scrollTop + logContent.clientHeight >= logContent.scrollHeight - 50) {
+                shouldScroll = true;
+            } else {
+                shouldScroll = false;
+            }
+        });
+
+        // Initial fetch and interval
+        fetchLogs();
+        setInterval(fetchLogs, 2000);
+    </script>
+</body>
+</html>

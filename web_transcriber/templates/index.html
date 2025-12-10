@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Auto-refresh every 30 seconds for non-dynamic parts -->
+    <meta http-equiv="refresh" content="30">
+    <title>Transcription Manager</title>
+    <style>
+        body { font-family: sans-serif; background: #f4f4f4; margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; margin-bottom: 20px; padding-bottom: 10px; }
+        .header h1 { margin: 0; }
+        .nav a { margin-left: 15px; text-decoration: none; color: #555; font-weight: bold; }
+        .nav a:hover { color: #007bff; }
+        
+        .search-bar { margin-bottom: 20px; display: flex; justify-content: flex-end; }
+        .search-bar input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; width: 250px; }
+        .search-bar button { padding: 8px 15px; background: #007bff; color: white; border: none; border-radius: 4px; margin-left: 5px; cursor: pointer; }
+        .search-bar button:hover { background: #0056b3; }
+
+        .transcript-list { list-style-type: none; padding: 0; }
+        .transcript-item { margin-bottom: 10px; padding: 15px; border: 1px solid #e0e0e0; border-radius: 5px; display: flex; justify-content: space-between; align-items: center; background: #fff; }
+        .actions a { margin-left: 10px; text-decoration: none; color: #007bff; font-size: 0.9em; }
+        .actions a.delete { color: red; }
+        .actions a.retry { color: orange; }
+        .flash-messages { list-style-type: none; padding: 0; margin-bottom: 20px; }
+        .flash-messages li { padding: 10px; border-radius: 4px; margin-bottom: 5px; }
+        .flash-messages .success { background: #d4edda; color: #155724; }
+        .flash-messages .error { background: #f8d7da; color: #721c24; }
+        
+        h2 { color: #333; font-size: 1.2em; border-bottom: 2px solid #eee; padding-bottom: 5px; margin-top: 30px; }
+        .empty-msg { color: #888; font-style: italic; }
+        .badge { display: inline-block; padding: 3px 8px; border-radius: 10px; font-size: 0.8em; background: #eee; color: #555; margin-left: 10px; }
+        .refresh-hint { font-size: 0.8em; color: #aaa; margin-top: -15px; margin-bottom: 20px; display: block;}
+        
+        /* Progress Bar Styles */
+        .progress-container { width: 200px; background-color: #e0e0e0; border-radius: 4px; overflow: hidden; margin-left: 15px; display: flex; }
+        .progress-bar { height: 20px; background-color: #007bff; text-align: center; line-height: 20px; color: white; font-size: 12px; transition: width 0.5s ease; width: 0%; }
+        .processing-item-content { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+
+        /* View Toggle & Pagination */
+        .btn-view { padding: 5px 10px; border: 1px solid #ccc; background: #f9f9f9; text-decoration: none; color: #333; border-radius: 4px; font-size: 0.9em; margin-left: 5px; }
+        .btn-view.active { background: #007bff; color: white; border-color: #007bff; }
+        .pagination { margin-top: 15px; text-align: center; }
+        .pagination a { padding: 5px 10px; background: #f9f9f9; border: 1px solid #ddd; text-decoration: none; color: #333; border-radius: 4px; margin: 0 5px; }
+        .pagination span { padding: 5px 10px; color: #777; }
+        
+        details.folder-group { margin-bottom: 15px; border: 1px solid #eee; border-radius: 5px; padding: 10px; background: #fff; }
+        details.folder-group summary { cursor: pointer; outline: none; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+        details.folder-group summary::-webkit-details-marker { display: none; }
+        details.folder-group summary:before { content: '►'; font-size: 0.8em; margin-right: 10px; color: #555; transition: transform 0.2s; }
+        details.folder-group[open] summary:before { transform: rotate(90deg); }
+    </style>
+    <script>
+        function fetchStatus() {
+            fetch('/api/status')
+                .then(response => response.json())
+                .then(data => {
+                    const processingList = document.getElementById('processing-list');
+                    if (data.processing.length > 0) {
+                        processingList.innerHTML = '';
+                        data.processing.forEach(item => {
+                            const progress = item.progress || 0;
+                            const li = document.createElement('li');
+                            li.className = 'transcript-item';
+                            li.style.borderLeft = '4px solid #007bff';
+                            li.style.backgroundColor = '#f0f7ff';
+                            li.innerHTML = `
+                                <div class="processing-item-content">
+                                    <span>${item.file_path}</span>
+                                    <div style="display: flex; align-items: center;">
+                                        <span style="font-size: 0.8em; color: #007bff; margin-right: 10px;">Processing...</span>
+                                        <div class="progress-container">
+                                            <div class="progress-bar" style="width: ${progress}%">${progress}%</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                            processingList.appendChild(li);
+                        });
+                        document.getElementById('processing-badge').textContent = data.processing.length;
+                    } else {
+                        processingList.innerHTML = '<li class="empty-msg">No transcripts in progress.</li>';
+                        document.getElementById('processing-badge').textContent = '0';
+                    }
+                    
+                    // Also update queued badge
+                    if (data.queued_count !== undefined) {
+                        document.getElementById('queued-badge').textContent = data.queued_count;
+                    } else if (data.queued) {
+                        // Fallback
+                        document.getElementById('queued-badge').textContent = data.queued.length;
+                    }
+                })
+                .catch(err => console.error('Error fetching status:', err));
+        }
+
+        // Poll every 2 seconds
+        setInterval(fetchStatus, 2000);
+        document.addEventListener('DOMContentLoaded', fetchStatus);
+    </script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Dashboard</h1>
+            <div class="nav">
+                <a href="{{ url_for('history') }}">History</a>
+                <a href="{{ url_for('logs') }}">Logs</a>
+                <a href="{{ url_for('settings') }}">Settings</a>
+            </div>
+        </div>
+        <span class="refresh-hint">Live updates enabled</span>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <ul class="flash-messages">
+                {% for category, message in messages %}
+                    <li class="{{ category }}">{{ message }}</li>
+                {% endfor %}
+                </ul>
+            {% endif %}
+        {% endwith %}
+        
+        <form class="search-bar" action="{{ url_for('index') }}" method="GET">
+            <input type="text" name="q" placeholder="Search files..." value="{{ search_query }}">
+            <button type="submit">Search</button>
+            {% if search_query %}
+                <a href="{{ url_for('index') }}" style="margin-left: 10px; padding-top: 8px; color: #666; text-decoration: none;">Clear</a>
+            {% endif %}
+        </form>
+        
+        {% if error %}
+        <h2 style="color: #d9534f;">Errors <span class="badge">{{ error|length }}</span></h2>
+        <ul class="transcript-list">
+            {% for transcript in error %}
+                <li class="transcript-item" style="border-left: 4px solid #d9534f;">
+                    <span>{{ transcript.file_path }}</span>
+                    <div class="actions">
+                        <a href="{{ url_for('retry', transcript_id=transcript.id) }}" class="retry">Retry</a>
+                        <a href="{{ url_for('delete', transcript_id=transcript.id) }}" class="delete" onclick="return confirm('Are you sure?');">Delete</a>
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        <h2>In Progress <span class="badge" id="processing-badge">{{ processing|length }}</span></h2>
+        <ul class="transcript-list" id="processing-list">
+            <!-- Content populated by JS -->
+            <li class="empty-msg">Loading status...</li>
+        </ul>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 30px; border-bottom: 2px solid #eee; padding-bottom: 5px;">
+            <h2 style="border: none; margin: 0; padding: 0;">Queued <span class="badge" id="queued-badge">{{ total_queued }}</span></h2>
+            
+            <div class="view-controls">
+                <a href="{{ url_for('index', view='list', page=1, per_page=per_page, q=search_query) }}" class="btn-view {% if view_mode == 'list' %}active{% endif %}">List</a>
+                <a href="{{ url_for('index', view='folder', q=search_query) }}" class="btn-view {% if view_mode == 'folder' %}active{% endif %}">Folder</a>
+            </div>
+        </div>
+
+        {% if view_mode == 'list' %}
+            <div style="margin: 10px 0; text-align: right; font-size: 0.9em;">
+                 <form action="{{ url_for('index') }}" method="GET" style="display: inline-block;">
+                    <input type="hidden" name="view" value="list">
+                    <input type="hidden" name="q" value="{{ search_query }}">
+                    <label>Items per page: 
+                        <select name="per_page" onchange="this.form.submit()" style="padding: 2px; border-radius: 4px; border: 1px solid #ccc;">
+                            <option value="10" {% if per_page == 10 %}selected{% endif %}>10</option>
+                            <option value="20" {% if per_page == 20 %}selected{% endif %}>20</option>
+                            <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
+                            <option value="100" {% if per_page == 100 %}selected{% endif %}>100</option>
+                        </select>
+                    </label>
+                </form>
+            </div>
+
+            <ul class="transcript-list">
+                {% for transcript in queued %}
+                    <li class="transcript-item">
+                        <span>{{ transcript.file_path }}</span>
+                        {% if transcript.status == 'processing_split_parts' %}
+                            <div class="processing-item-content">
+                                <span style="font-size: 0.8em; color: #007bff; margin-right: 10px;">
+                                    Processing Part {{ transcript.split_completed_parts + 1 }}/{{ transcript.split_total_parts }} ({{ transcript.progress }}%)
+                                </span>
+                                <div class="progress-container" style="width: 150px;">
+                                    <div class="progress-bar" style="width: {{ transcript.progress }}%;"></div>
+                                </div>
+                            </div>
+                        {% else %}
+                            <div class="actions">
+                                <a href="{{ url_for('promote', transcript_id=transcript.id) }}">Promote to Top</a>
+                                <a href="{{ url_for('delete', transcript_id=transcript.id) }}" class="delete" onclick="return confirm('Are you sure?');">Remove</a>
+                            </div>
+                        {% endif %}
+                    </li>
+                {% else %}
+                    <li class="empty-msg">No transcripts in the queue.</li>
+                {% endfor %}
+            </ul>
+            
+            {% if total_pages > 1 %}
+            <div class="pagination">
+                {% if page > 1 %}
+                    <a href="{{ url_for('index', view='list', page=page-1, per_page=per_page, q=search_query) }}">&laquo; Prev</a>
+                {% endif %}
+                <span>Page {{ page }} of {{ total_pages }}</span>
+                {% if page < total_pages %}
+                    <a href="{{ url_for('index', view='list', page=page+1, per_page=per_page, q=search_query) }}">Next &raquo;</a>
+                {% endif %}
+            </div>
+            {% endif %}
+            
+        {% else %}
+            <div style="margin-top: 15px;">
+            {% for folder, items in queued_by_folder.items() %}
+                <details class="folder-group">
+                    <summary>
+                        <span><strong>{{ folder }}</strong></span>
+                        <span class="badge" style="background: #007bff; color: white;">{{ items|length }}</span>
+                    </summary>
+                    <ul class="transcript-list" style="margin-top: 10px; margin-bottom: 0;">
+                        {% for transcript in items %}
+                            <li class="transcript-item" style="border-left: none; background: #f9f9f9;">
+                                <span>{{ transcript.file_path }}</span>
+                                {% if transcript.status == 'processing_split_parts' %}
+                                    <div class="processing-item-content">
+                                        <span style="font-size: 0.8em; color: #007bff; margin-right: 10px;">
+                                            Processing Part {{ transcript.split_completed_parts + 1 }}/{{ transcript.split_total_parts }} ({{ transcript.progress }}%)
+                                        </span>
+                                        <div class="progress-container" style="width: 150px;">
+                                            <div class="progress-bar" style="width: {{ transcript.progress }}%;"></div>
+                                        </div>
+                                    </div>
+                                {% else %}
+                                    <div class="actions">
+                                        <a href="{{ url_for('promote', transcript_id=transcript.id) }}">Promote to Top</a>
+                                        <a href="{{ url_for('delete', transcript_id=transcript.id) }}" class="delete" onclick="return confirm('Are you sure?');">Remove</a>
+                                    </div>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </details>
+            {% else %}
+                 <p class="empty-msg">No transcripts in the queue.</p>
+            {% endfor %}
+            </div>
+        {% endif %}
+
+        <h2>Recent Activity</h2>
+        <ul class="transcript-list">
+            {% for transcript in completed %}
+                <li class="transcript-item" style="border-left: 4px solid #28a745;">
+                    <span>{{ transcript.file_path }}</span>
+                    <div class="actions">
+                        <a href="{{ url_for('view_transcript', transcript_id=transcript.id) }}">View</a>
+                    </div>
+                </li>
+            {% else %}
+                <li class="empty-msg">No recent completions.</li>
+            {% endfor %}
+        </ul>
+        <div style="text-align: right; margin-top: 10px;">
+            <a href="{{ url_for('history') }}">View Full History &rarr;</a>
+        </div>
+    </div>
+</body>
+</html>

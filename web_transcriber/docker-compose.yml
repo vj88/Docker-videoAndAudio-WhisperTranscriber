@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  transcriber:
+    build: .
+    container_name: transcription_manager
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      # Mount the NAS directory so the worker can access the files
+      # We mount it to the SAME path as on host so the default config paths work
+      - /mnt/nas/Podcast-Transcript:/mnt/nas/Podcast-Transcript
+      
+      # Persist the database
+      - ./transcripts.db:/app/transcripts.db
+      
+      # Optional: Persist huggingface cache (model downloads)
+      - whisper_cache:/root/.cache/huggingface
+
+volumes:
+  whisper_cache:

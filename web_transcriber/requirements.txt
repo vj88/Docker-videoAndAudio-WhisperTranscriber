@@ -1,0 +1,6 @@
+flask
+faster-whisper
+supervisor
+gunicorn
+requests
+pytz
