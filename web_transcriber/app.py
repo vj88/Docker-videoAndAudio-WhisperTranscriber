@@ -114,7 +114,7 @@ def api_logs():
 
 @app.route('/api/status')
 def api_status():
-    processing = database.search_transcripts(status='processing')
+    processing = database.search_transcripts_with_status_list(status_list=['processing', 'processing_split_parts'])
     # Optimization: Just get the count for queued items
     queued_count = database.count_transcripts(status='queued')
     
