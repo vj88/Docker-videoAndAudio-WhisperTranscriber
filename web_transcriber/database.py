@@ -23,7 +23,14 @@ DEFAULT_SETTINGS = {
     "log_retention_days": "7",
     "log_rotation_hours": "24",
     "max_split_seconds": "3600",
-    "pushover_enabled": "true"
+    "pushover_enabled": "true",
+    "scan_interval": "60",
+    "missing_file_action": "tag_missing",
+    "pushover_notify_on_start": "true",
+    "pushover_notify_on_complete": "true",
+    "pushover_notify_on_error": "true",
+    "pushover_notify_on_add": "true",
+    "pushover_summary_interval": "0"
 }
 
 SUPPORTED_EXTENSIONS = ('.mp3', '.mp4', '.wav', '.m4a', '.flac', '.mov', '.avi', '.mkv')
@@ -261,3 +268,24 @@ def search_transcripts_with_status_list(status_list=None, search_query=None, lim
     results = conn.execute(query, params).fetchall()
     conn.close()
     return results
+
+def get_recent_stats(hours):
+    """Get stats for the last N hours."""
+    conn = get_db_connection()
+    try:
+        # SQLite modifiers: '-X hours'
+        time_modifier = f"-{hours} hours"
+        
+        completed = conn.execute(
+            "SELECT COUNT(*) as count FROM transcripts WHERE status = 'completed' AND updated_at >= datetime('now', ?)", 
+            (time_modifier,)
+        ).fetchone()['count']
+        
+        errors = conn.execute(
+            "SELECT COUNT(*) as count FROM transcripts WHERE status = 'error' AND updated_at >= datetime('now', ?)", 
+            (time_modifier,)
+        ).fetchone()['count']
+        
+        return {"completed": completed, "errors": errors}
+    finally:
+        conn.close()

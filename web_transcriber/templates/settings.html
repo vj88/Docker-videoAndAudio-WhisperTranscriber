@@ -83,11 +83,59 @@
                 </label>
             </div>
 
+            <div class="section-title">Scanner Configuration</div>
+            <div class="form-group">
+                <label for="scan_interval">Scan Interval (Seconds)</label>
+                <input type="number" name="scan_interval" id="scan_interval" value="{{ settings['scan_interval']|default('60', true) }}" min="10">
+                <small>How often to scan folders for new files (default: 60).</small>
+            </div>
+            <div class="form-group">
+                <label for="missing_file_action">Action on Missing Files</label>
+                <select name="missing_file_action" id="missing_file_action">
+                    <option value="keep" {% if settings['missing_file_action'] == 'keep' %}selected{% endif %}>Keep in Queue (Ignore)</option>
+                    <option value="tag_missing" {% if settings['missing_file_action'] == 'tag_missing' %}selected{% endif %}>Tag as Error</option>
+                    <option value="delete" {% if settings['missing_file_action'] == 'delete' %}selected{% endif %}>Remove from Database</option>
+                </select>
+                <small>What to do if a queued file disappears from disk.</small>
+            </div>
+
+            <div class="section-title">Notifications</div>
             <div class="form-group">
                 <label class="checkbox-label">
                     <input type="checkbox" name="pushover_enabled" value="true" {% if settings['pushover_enabled'] == 'true' %}checked{% endif %}>
-                    Enable Pushover Notifications
+                    <strong>Enable Pushover Notifications</strong>
                 </label>
+            </div>
+            <div style="margin-left: 20px; border-left: 2px solid #eee; padding-left: 10px;">
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="pushover_notify_on_add" value="true" {% if settings['pushover_notify_on_add'] == 'true' %}checked{% endif %}>
+                        Notify when file added
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="pushover_notify_on_start" value="true" {% if settings['pushover_notify_on_start'] == 'true' %}checked{% endif %}>
+                        Notify on start (inc. split)
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="pushover_notify_on_complete" value="true" {% if settings['pushover_notify_on_complete'] == 'true' %}checked{% endif %}>
+                        Notify on completion
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="pushover_notify_on_error" value="true" {% if settings['pushover_notify_on_error'] == 'true' %}checked{% endif %}>
+                        Notify on error
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label for="pushover_summary_interval">Summary Interval (Hours)</label>
+                    <input type="number" name="pushover_summary_interval" id="pushover_summary_interval" value="{{ settings['pushover_summary_interval']|default('0', true) }}" min="0">
+                    <small>Send a summary of activity every N hours (0 = disabled).</small>
+                </div>
             </div>
 
             <div class="section-title">Logging Configuration</div>

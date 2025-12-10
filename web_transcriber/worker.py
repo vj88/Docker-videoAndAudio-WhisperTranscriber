@@ -115,31 +115,44 @@ def setup_logging():
 
     logger.info(f"Logging configured: TZ={tz_name}, Rotate={rotation_hours}h, Retain={retention_days}d")
 
-def send_pushover_notification(title: str, message: str, priority: int = 0):
-    if database.get_setting("pushover_enabled") == "true":
-        if not PUSHOVER_USER_KEY or not PUSHOVER_APP_TOKEN:
-            return
-        try:
-            data = {
-                "token": PUSHOVER_APP_TOKEN,
-                "user": PUSHOVER_USER_KEY,
-                "title": title,
-                "message": message,
-                "priority": priority,
-                "timestamp": int(time.time())
-            }
-            requests.post(PUSHOVER_API_URL, data=data, timeout=10)
-        except Exception as e:
-            logger.error(f"Error sending Pushover notification: {e}")
+def send_pushover_notification(title: str, message: str, priority: int = 0, event_type: str = "info"):
+    """
+    Sends a Pushover notification if enabled and permitted by granular settings.
+    event_type: 'add', 'start', 'complete', 'error', 'app_start', 'summary'
+    """
+    if database.get_setting("pushover_enabled") != "true":
+        return
+
+    # Granular checks
+    if event_type == "add" and database.get_setting("pushover_notify_on_add") != "true": return
+    if event_type == "start" and database.get_setting("pushover_notify_on_start") != "true": return
+    if event_type == "complete" and database.get_setting("pushover_notify_on_complete") != "true": return
+    if event_type == "error" and database.get_setting("pushover_notify_on_error") != "true": return
+    # 'app_start', 'summary' and 'info' currently pass through if master switch is on.
+
+    if not PUSHOVER_USER_KEY or not PUSHOVER_APP_TOKEN:
+        return
+    try:
+        data = {
+            "token": PUSHOVER_APP_TOKEN,
+            "user": PUSHOVER_USER_KEY,
+            "title": title,
+            "message": message,
+            "priority": priority,
+            "timestamp": int(time.time())
+        }
+        requests.post(PUSHOVER_API_URL, data=data, timeout=10)
+    except Exception as e:
+        logger.error(f"Error sending Pushover notification: {e}")
 
 class TranscriptionWorker:
     def __init__(self):
         self.current_model = None
         self.current_model_config = {}
-        self.scan_interval = 60 # seconds
         self.part_pattern = re.compile(r"^(.*)_(\d{3})\.txt$")
         self.temp_split_base = Path("/app/temp_splits")
         self.temp_split_base.mkdir(parents=True, exist_ok=True)
+        self.last_summary_time = time.time()
         
     def get_duration(self, file_path):
         """Get the duration of a media file using ffprobe."""
@@ -178,11 +191,10 @@ class TranscriptionWorker:
             
         return self.current_model
 
+    def scan_folders(self):
+        # Refresh logs settings occasionally
+        setup_logging() 
 
-        # Scan folders without internal rate limiting (handled by thread loop)
-        setup_logging() # Refresh logs settings occasionally
-
-        # logger.info("Scanning folders for new files...") # Reduce noise
         folders_json = database.get_setting("folders")
         if not folders_json:
             logger.warning("No folders configured.")
@@ -194,16 +206,36 @@ class TranscriptionWorker:
             logger.error("Invalid JSON in folders setting.")
             return
 
+        # 1. Check for missing files (Cleanup)
+        missing_action = database.get_setting("missing_file_action") or "tag_missing"
+        if missing_action != "keep":
+            # Check queued items
+            queued_items = database.get_queued()
+            for item in queued_items:
+                # Skip items that are currently splitting or processing split parts (as the original file might be deleted)
+                if item['status'] == 'processing_split_parts':
+                    continue
+                    
+                path = Path(item['file_path'])
+                if not path.exists():
+                    logger.warning(f"File missing from disk: {path}")
+                    if missing_action == "delete":
+                        logger.info(f"Removing missing file from DB: {path.name}")
+                        database.delete_transcript(item['id'])
+                    elif missing_action == "tag_missing":
+                        logger.info(f"Tagging missing file as error: {path.name}")
+                        database.update_status(item['id'], "error")
+
+        # 2. Scan for new files
         for folder_config in folders:
             folder_path = Path(folder_config["path"])
             if not folder_path.exists():
                 continue
             
-            # 2. Scan for new files
             search_pattern = "**/*" if folder_config.get("recursive") else "*"
             for file_path in folder_path.glob(search_pattern):
                 if file_path.is_file() and file_path.suffix.lower() in database.SUPPORTED_EXTENSIONS:
-                    # Skip files that look like chunks (handled internally by process_next)
+                    # Skip files that look like chunks
                     if re.match(r"^(.*)_(\d{3})(\.[a-zA-Z0-9]+)$", file_path.name):
                         continue
                     
@@ -215,8 +247,41 @@ class TranscriptionWorker:
                             logger.info(f"Added new file to queue: {file_path.name}")
                             send_pushover_notification(
                                 "📝 New File Queued", 
-                                f"File: {file_path.name}\nAdded to transcription queue."
+                                f"File: {file_path.name}\nAdded to transcription queue.",
+                                event_type="add"
                             )
+    
+    def check_summary(self):
+        """Checks if a summary notification should be sent."""
+        try:
+            interval = int(database.get_setting("pushover_summary_interval") or 0)
+        except ValueError:
+            interval = 0
+            
+        if interval <= 0:
+            return
+
+        now = time.time()
+        if (now - self.last_summary_time) >= (interval * 3600):
+            # Send summary
+            stats = database.get_recent_stats(interval)
+            
+            if stats['completed'] > 0 or stats['errors'] > 0:
+                msg = f"In the last {interval} hours:\n"
+                msg += f"✅ Completed: {stats['completed']}\n"
+                msg += f"❌ Errors: {stats['errors']}\n"
+                
+                # Add queue info
+                queued_count = database.count_transcripts(status='queued')
+                msg += f"⏳ Remaining in Queue: {queued_count}"
+
+                send_pushover_notification(
+                    "📊 Transcription Summary",
+                    msg,
+                    event_type="summary"
+                )
+            
+            self.last_summary_time = now
 
     def split_media(self, file_path, segment_time, output_dir):
         """Splits a media file into chunks using ffmpeg and returns the new file paths."""
@@ -265,9 +330,6 @@ class TranscriptionWorker:
                 if part_path.exists():
                     generated_files.append(part_path)
                 else:
-                    # If we hit a gap, assume we are done
-                    # But check one more ahead just in case of weirdness? 
-                    # No, sequential is expected.
                     if i > 0:
                         break
             
@@ -366,7 +428,8 @@ class TranscriptionWorker:
                     logger.info(f"Deleted original large file: {file_path.name}")
                     send_pushover_notification(
                         "✂️ File Split",
-                        f"File: {file_path.name}\nSplit into {len(audio_parts)} parts."
+                        f"File: {file_path.name}\nSplit into {len(audio_parts)} parts.",
+                        event_type="start"
                     )
                 except Exception as e:
                     logger.error(f"Failed to delete original file {file_path.name} after split: {e}")
@@ -410,7 +473,8 @@ class TranscriptionWorker:
                 if i == 0 or (i % (len(audio_parts) // 4 + 1)) == 0: # Notify on first, 25%, 50%, 75%
                     send_pushover_notification(
                         f"🎬 Transcribing Part {i+1}/{len(audio_parts)}",
-                        f"File: {file_path.name}\nPart: {part_path.name}\nModel: {self.current_model_config.get('size', 'unknown')}"
+                        f"File: {file_path.name}\nPart: {part_path.name}\nModel: {self.current_model_config.get('size', 'unknown')}",
+                        event_type="start"
                     )
 
                 try:
@@ -440,7 +504,8 @@ class TranscriptionWorker:
                     send_pushover_notification(
                         "❌ Transcription Failed (Part)",
                         f"File: {file_path.name}\nPart: {part_path.name}\nError: {str(e)}",
-                        priority=1
+                        priority=1,
+                        event_type="error"
                     )
                     return True # Move to next job
 
@@ -470,7 +535,8 @@ class TranscriptionWorker:
                 logger.info(f"Successfully merged all parts for {file_path.name}")
                 send_pushover_notification(
                     "✅ Transcription Complete",
-                    f"File: {file_path.name}\nMerged all parts."
+                    f"File: {file_path.name}\nMerged all parts.",
+                    event_type="complete"
                 )
             except Exception as e:
                 logger.error(f"Failed to merge parts for {file_path.name}: {e}")
@@ -478,14 +544,16 @@ class TranscriptionWorker:
                 send_pushover_notification(
                     "❌ Merge Failed",
                     f"File: {file_path.name}\nError: {str(e)}",
-                    priority=1
+                    priority=1,
+                    event_type="error"
                 )
             return True # Split file processing complete
 
         # --- Normal single file transcription ---
         send_pushover_notification(
             "🎬 Starting Transcription",
-            f"File: {file_path.name}\nModel: {self.current_model_config.get('size', 'unknown')}"
+            f"File: {file_path.name}\nModel: {self.current_model_config.get('size', 'unknown')}",
+            event_type="start"
         )
         
         model = self.load_model()
@@ -522,7 +590,8 @@ class TranscriptionWorker:
             
             send_pushover_notification(
                 "✅ Transcription Complete",
-                f"File: {file_path.name}\nDuration: {duration:.1f}s"
+                f"File: {file_path.name}\nDuration: {duration:.1f}s",
+                event_type="complete"
             )
             
             if database.get_setting("delete_original") == "true":
@@ -538,7 +607,8 @@ class TranscriptionWorker:
             send_pushover_notification(
                 "❌ Transcription Failed",
                 f"File: {file_path.name}\nError: {str(e)}",
-                priority=1
+                priority=1,
+                event_type="error"
             )
             
         return True
@@ -548,10 +618,16 @@ class TranscriptionWorker:
         logger.info("Scanner thread started.")
         while True:
             try:
+                # Dynamic interval
+                scan_interval = int(database.get_setting("scan_interval") or 60)
+                if scan_interval < 10: scan_interval = 10
+                
                 self.scan_folders()
+                self.check_summary() # Check if summary needs to be sent
             except Exception as e:
                 logger.error(f"Error in scanner loop: {e}")
-            time.sleep(self.scan_interval)
+            
+            time.sleep(scan_interval)
 
     def run(self):
         setup_logging() # Initial setup
@@ -562,7 +638,7 @@ class TranscriptionWorker:
         conn.commit()
         conn.close()
         
-        send_pushover_notification("🚀 Transcription Manager Started", "Unified worker is now running.")
+        send_pushover_notification("🚀 Transcription Manager Started", "Unified worker is now running.", event_type="app_start")
         
         # Start scanner in separate thread
         scanner_thread = threading.Thread(target=self.scanner_loop, daemon=True)

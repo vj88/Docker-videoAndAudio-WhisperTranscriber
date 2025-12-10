@@ -181,6 +181,15 @@ def settings():
         
         # Pushover setting
         database.update_setting('pushover_enabled', request.form.get('pushover_enabled', 'false'))
+        database.update_setting('pushover_notify_on_add', request.form.get('pushover_notify_on_add', 'false'))
+        database.update_setting('pushover_notify_on_start', request.form.get('pushover_notify_on_start', 'false'))
+        database.update_setting('pushover_notify_on_complete', request.form.get('pushover_notify_on_complete', 'false'))
+        database.update_setting('pushover_notify_on_error', request.form.get('pushover_notify_on_error', 'false'))
+        database.update_setting('pushover_summary_interval', request.form['pushover_summary_interval'])
+        
+        # Scanner settings
+        database.update_setting('scan_interval', request.form['scan_interval'])
+        database.update_setting('missing_file_action', request.form['missing_file_action'])
         
         folders = request.form['folders']
         try:
